@@ -17,28 +17,27 @@ Recurring dates for **ordinary entries**. Add a Recurrence field to any entry ty
 ## Features
 
 - **A Recurrence field type** with a rule builder and a live preview of upcoming dates in the control panel. A schedule has:
-  - a start and end time, or all-day dates (multi-day events are fine);
+  - a start and end time, or all-day dates (multi-day events are supported);
   - an optional repeat rule: daily, weekly on chosen weekdays, monthly on day N / the Nth weekday / the last weekday, yearly, every N days/weeks/months/years, or a list of specific dates;
   - an end: never, on a date, or after N times;
   - extra dates and skipped dates.
-- **Per-date overrides**: cancel a date, reschedule it, or attach a note to it. Cancelled dates are left out of listings by default, and can be included and labelled when you want them.
-- **An occurrences table** with one row per date, so listing, paging and counting dates across entries is plain SQL, and works with `{% paginate %}` and Sprig.
-- **`occursBetween()`** on entry queries, to find entries with a date in a range.
+- **Per-date overrides**: cancel a date, reschedule it, or attach a note to it. Canceled dates are left out of queries by default, and can be included and displayed when you want them.
+- **Real occurrences data** stored in a table with one row per date, so listing, paging and counting dates across entries works in queries and in Twig, and works with `{% paginate %}` and Sprig.
+- **An `occursBetween()` filter** on entry queries, to find entries with a date in a range.
 - **A URL per date**, `{entry-uri}/{yyyy-mm-dd}`, rendered with the entry's own template, once you add a route.
-- **ICS calendar files**: a download per entry, and a subscribable feed per section, with time zones, RRULEs, exceptions and overrides written so calendar apps treat each entry as one series.
-- **Time-zone-safe**: schedules store wall-clock times with their IANA zone, so a 7 pm event stays at 7 pm across DST changes.
+- **ICS calendar files**: available per entry, and as a subscribable feed per section, with time zones, RRULEs, exceptions and overrides written so calendar apps treat each entry as one series.
+- **Time-zone-safe**: schedules store times with their timezone, so a 7 pm event stays at 7 pm across DST changes.
 - **Import-friendly**: the field accepts RFC 5545 rule strings (e.g. from Feed Me).
 
 ## Requirements
 
 - Craft CMS 5.6 or later
-- PHP 8.2 or later
-- A running queue (settings changes rebuild the occurrences table in a queue job)
-- A daily cron job (see step 4 below)
+- PHP 8.4 or later
+- A daily cron job for building occurrences
 
 ## Installation
 
-1. Require the plugin and install it:
+1. Add the plugin via composer and install it:
 
    ```sh
    composer require ee-forge/craft-recurrence
@@ -47,9 +46,9 @@ Recurring dates for **ordinary entries**. Add a Recurrence field to any entry ty
 
    Or install it from **Settings → Plugins** after the `composer require`.
 
-2. Create a **Recurrence** field and add it to an entry type's field layout. The field has no settings of its own; its defaults live in the [plugin settings](#settings). A layout can hold **only one** Recurrence field.
+2. Create a **Recurrence** field and add it to an entry type's field layout. The field has no individual settings; recurrence settings live in the [plugin settings](#settings). A layout can hold **only one** Recurrence field.
 
-3. If you're adding the field to a layout that already has entries, or importing entries directly into the database, write their dates to the occurrences table:
+3. If you're adding the field to a layout that already has entries, or importing entries directly into the database, you should build the occurrences table:
 
    ```sh
    php craft recurrence/occurrences/rebuild [--section=events]
@@ -67,7 +66,7 @@ Recurring dates for **ordinary entries**. Add a Recurrence field to any entry ty
 
 ## Settings
 
-Settings are shared by all Recurrence fields and live in **Settings → Plugins → Recurrence**. They're stored in project config, so they deploy with `craft up`.
+Settings are shared by all Recurrence fields and live in **Settings → Plugins → Recurrence**. They are stored in the project config, so they deploy with `craft up`.
 
 ### Occurrences
 
@@ -84,9 +83,9 @@ Changing any of these queues a job that rebuilds the whole occurrences table. Th
 | Setting | Key | Default | What it does |
 | --- | --- | --- | --- |
 | Calendar description | `icsDescriptionSource` | none | Where each event's `DESCRIPTION` comes from: blank (none), a field UID, or `template`. |
-| Calendar description template | `icsDescriptionTemplate` | | Object template used when the source is `template`. |
+| Calendar description template | `icsDescriptionTemplate` | | Twig snippet that generates the description when the source is `template`. |
 | Calendar location | `icsLocationSource` | none | Where each event's `LOCATION` comes from: blank (none), a field UID, or `template`. |
-| Calendar location template | `icsLocationTemplate` | | Object template used when the source is `template`. |
+| Calendar location template | `icsLocationTemplate` | | Twig snippet that generates the location when the source is `template`. |
 | Feed name | `icsFeedName` | `{section}` | Calendar name of section feeds; `{section}` becomes the section's name. |
 
 Supported field sources:
@@ -96,7 +95,9 @@ Supported field sources:
 
 The field list only shows fields in layouts that also have a Recurrence field. Entries whose layout lacks the chosen field get a blank.
 
-**Custom template…** renders an object template against each entry, for anything else (e.g. an address on a related venue). HTML is converted to plain text. A template error leaves the value blank and logs a warning rather than breaking the feed.
+Choose **Custom template…** to build the calendar description or location from entry fields. Enter a Twig snippet in the text box that appears. The plugin runs it once per entry, and `object` refers to that entry. For example, `{{ object.venue.one().title ?? '' }}` uses the title of the first related venue as the location, or leaves it blank if no venue is selected. Replace `venue` with your field handle.
+
+The plugin converts any HTML in the result to plain text. If the template fails, the plugin leaves that value blank, logs a warning, and continues generating the calendar file.
 
 ### Config file
 
@@ -132,11 +133,11 @@ On an entry, the field value is a `Schedule` (or `null` when empty):
 {% set last = schedule.previous() %} {# latest date that has started, for finished series #}
 
 {% for occurrence in schedule.upcoming(6) %}…{% endfor %}
-{% for occurrence in schedule.upcoming(6, true) %}…{% endfor %}         {# cancelled dates included #}
+{% for occurrence in schedule.upcoming(6, true) %}…{% endfor %}         {# canceled dates included #}
 {% for occurrence in schedule.between(now, now|date_modify('+1 month')) %}…{% endfor %}
 ```
 
-Cancelled dates are left out everywhere by default. `next(includeCancelled)`, `previous(includeCancelled)`, `upcoming(limit = 10, includeCancelled)` and `between(from, to, limit, includeCancelled)` all take `includeCancelled` (default `false`) to bring them back, e.g. to show "Cancelled" in a list.
+Canceled dates are left out everywhere by default. `next(includeCancelled)`, `previous(includeCancelled)`, `upcoming(limit = 10, includeCancelled)` and `between(from, to, limit, includeCancelled)` all take `includeCancelled` (default `false`) to bring them back, e.g. to show "Canceled" in a list.
 
 If you don't know the field's handle (e.g. in a shared partial), use `craft.recurrence.schedule(entry)`.
 
@@ -149,7 +150,7 @@ Every date is an `Occurrence`:
 | `start`, `end` | Actual start and end (after any reschedule), as dates in the schedule's time zone. |
 | `originalStart` | Start before any reschedule. |
 | `allDay` | Whether it's an all-day date. |
-| `cancelled` | Won't happen. Cancelled dates are only returned when you include them, and on their own dated URL. |
+| `cancelled` | Where it is canceled. Canceled dates are only returned when you include them, and on their own dated URL. |
 | `rescheduled` | Whether an override moved it. |
 | `note` | The editor's note for this date, or `null`. |
 | `entry` / `element` | The entry it belongs to. |
@@ -161,7 +162,7 @@ Every date is an `Occurrence`:
 ```twig
 {{ occurrence.start|date('D, M j') }}{% if not occurrence.allDay %} {{ occurrence.start|time('short') }}–{{ occurrence.end|time('short') }}{% endif %}
 {% if occurrence.isMultiDay %} to {{ occurrence.end|date('D, M j') }}{% endif %}
-{% if occurrence.cancelled %}<strong>Cancelled</strong>{% endif %}
+{% if occurrence.cancelled %}<strong>Canceled</strong>{% endif %}
 {% if occurrence.rescheduled %}Moved from {{ occurrence.originalStart|date('M j') }}{% endif %}
 {{ occurrence.note }}
 ```
@@ -182,13 +183,13 @@ Every date is an `Occurrence`:
 {% for occurrence in occurrences %}
     <a href="{{ occurrence.url }}">{{ occurrence.entry.title }}</a>
     {{ occurrence.start|date('D, M j') }}
-    {% if occurrence.cancelled %}Cancelled{% endif %}
+    {% if occurrence.cancelled %}Canceled{% endif %}
 {% endfor %}
 
 {{ pageInfo.total }} dates
 ```
 
-The query is a regular `craft\db\Query` whose rows come back as `Occurrence` models, so `{% paginate %}`, `sprig.paginate(query, page)`, `batch()` and plain `{% for occurrence in query %}` loops all work.
+The query is a regular `craft\db\Query` whose rows come back as `Occurrence` models, so `{% paginate %}`, `sprig.paginate(query, page)` and plain `{% for occurrence in query %}` loops all work.
 
 | Method | |
 | --- | --- |
@@ -197,7 +198,7 @@ The query is a regular `craft\db\Query` whose rows come back as `Occurrence` mod
 | `section()`, `type()`, `relatedTo()`, `search()`, `status()`, `id()`, … | Any entry query param; status, post/expiry dates and permissions apply as in a normal entry query. |
 | `site(handle\|id)`, `siteId(id)` | The site; defaults to the current one. |
 | `with(...)` | Eager-load relations on the entries. |
-| `includeCancelled()` | Include cancelled dates, which are left out by default. |
+| `includeCancelled()` | Include canceled dates, which are left out by default. |
 | `unique()` | One result per entry: its first matching date (its last, with `reverse()`). |
 | `reverse()` | Latest first, e.g. for an archive. |
 | `field(handle)` | One Recurrence field; rarely needed. |
@@ -209,7 +210,7 @@ Date strings are read in the site's time zone, like Craft's own date params.
 
 ### Filtering entries by date
 
-Entry queries gain `occursBetween(from, to)`, matching entries with at least one **non-cancelled** date overlapping the range. Either bound may be `null`.
+Entry queries gain `occursBetween(from, to)`, matching entries with at least one **non-canceled** date overlapping the range. Either bound may be `null`.
 
 ```twig
 {% set thisWeek = craft.entries
@@ -222,7 +223,7 @@ This returns entries, not dates, and doesn't order them by date; use `craft.recu
 
 ## Dated URLs
 
-Each date can have its own page at `{entry-uri}/{key}`. The key is the date's actual `yyyy-mm-dd`, plus `-HHMM` when two of the series' dates start on the same day. The plugin doesn't route these itself, since only the site knows which URLs it wants to give up. Add a route per section in `config/routes.php`, pointing at the plugin's controller:
+Each date can have its own page at `{entry-uri}/{key}`. The key is the date's actual `yyyy-mm-dd`, plus `-HHMM` when two of the series' dates start on the same day. The plugin doesn't route these automatically. Add a route per section in `config/routes.php`, pointing at the plugin's controller:
 
 ```php
 return [
@@ -277,7 +278,7 @@ Routes pointing at `recurrence/occurrence/view` don't need this.
 <a href="{{ craft.recurrence.feedUrl('events')|replace('/^https?:/', 'webcal:') }}">Subscribe (webcal)</a>
 ```
 
-- `craft.recurrence.icsUrl(entry)` gives `recurrence/ics/{uid}.ics`, downloaded as one series: an RRULE with EXDATEs for skipped and cancelled dates, plus a RECURRENCE-ID event for each moved or annotated date. It returns `null` for entries without a URL or a Recurrence field.
+- `craft.recurrence.icsUrl(entry)` gives `recurrence/ics/{uid}.ics`, downloaded as one series: an RRULE with EXDATEs for skipped and canceled dates, plus a RECURRENCE-ID event for each moved or annotated date. It returns `null` for entries without a URL or a Recurrence field.
 - `craft.recurrence.feedUrl('events')` gives `recurrence/feed/events.ics`, every live entry in the section, served inline so calendar apps can subscribe and refresh.
 
 Both work without routes of your own, and only serve live entries that have a URL. For a calendar file under the entry's URL, e.g. `events/{slug}.ics`, add a route with a `uri` param and link to it yourself (`url(entry.uri ~ '.ics')`):
@@ -304,13 +305,13 @@ RRULE:FREQ=WEEKLY;BYDAY=TH;COUNT=10
 
 ## Daylight saving time
 
-Times are stored as local wall-clock times with their time zone, so a 7 pm weekly event stays at 7 pm across DST changes. Around the changes themselves:
+Times are stored as local times with their time zone, so a 7 pm weekly event stays at 7 pm across DST changes. Around the changes themselves:
 
 - **A time that doesn't exist** (clocks spring forward, e.g. 02:30) moves forward by the gap, to 03:30, keeping its length. Only that date moves; the rest of the series keeps the typed time.
 - **A time that happens twice** (clocks fall back, e.g. 01:30) means the first one, before the change.
 - **An event that runs through a change keeps its end time.** Every date ends at the same local time as the first, so on the night the clocks change, that date is an hour longer or shorter. A weekly 01:30–02:30 event runs two hours on the fall-back night (01:30 before the change to 02:30 after), and an overnight 22:00–06:00 event runs nine hours in autumn and seven in spring. That keeps a "Friday 6 pm to Sunday noon" retreat ending at noon.
 
-Calendar apps work the last case out differently. RFC 5545 gives every date of a series the first date's exact length, so apps importing the `.ics` show those nights an hour off from the site: the 01:30 event as an hour long, the overnight event ending at 05:00 or 07:00. It only affects events running through the change itself, which is 1–3 am on two nights a year in most zones.
+Calendar apps may work the last case out differently. RFC 5545 gives every date of a series the first date's exact length, so apps importing the `.ics` show those nights an hour off from the site: the 01:30 event as an hour long, the overnight event ending at 05:00 or 07:00. It only affects events running through the change itself, which is 1–3 am on two nights a year in most zones.
 
 ## Gotchas
 
@@ -323,15 +324,15 @@ Calendar apps work the last case out differently. RFC 5545 gives every date of a
 
 ### Limits and windows
 
-- **`maxOccurrences` favours upcoming dates.** The table holds `pastMonths` back to `horizonMonths` ahead, about 30 months by default, so a daily event that has been running for a year has ~900 dates in that window. When an entry has more dates than the cap, every upcoming date up to the horizon is stored first, and the most recent past dates fill what's left. So a long-running series never loses its next dates to its old ones. A daily series is still the one to watch: 18 months ahead is ~548 dates, more than the default cap of 500, so listings reach about 16 months ahead and show no past dates for it. Raise `maxOccurrences` (e.g. to `1000`) for daily series, especially if past-event archives should include them.
+- **`maxOccurrences` favours upcoming dates.** The table holds `pastMonths` back to `horizonMonths` ahead so a daily event that has been running for a year has ~900 dates in that window. When an entry has more dates than the cap, every upcoming date up to the horizon is stored first, and the most recent past dates fill what's left. So a long-running series never loses its next dates to its old ones. A daily series is still the one to watch: 18 months ahead is ~548 dates, more than the default cap of 500, so listings reach about 16 months ahead and show no past dates for it. Raise `maxOccurrences` (e.g. to `1000`) for daily series, especially if past-event archives should include them.
 - **Listings only see the window.** `craft.recurrence.occurrences()` and `occursBetween()` can't find dates older than `pastMonths`, so a long "past events" archive needs a larger `pastMonths`. Dated URLs for older dates still resolve.
 - **Bounded series are stored to their end.** A series ending on a date (or after N times) is stored in full even past the horizon, still subject to `maxOccurrences`.
 
-### Cancelled dates
+### Canceled dates
 
-- **Cancelled dates are left out by default, everywhere**: `craft.recurrence.occurrences()`, `schedule.upcoming()`, `schedule.between()`, `next()`, `previous()` and `occursBetween()`. To show them labelled as cancelled, opt in with `.includeCancelled()` or `upcoming(n, true)`. `occursBetween()` has no opt-in, since an entry whose only date in the range is cancelled doesn't occur in it.
-- Cancelled dates are still stored and still have pages: their dated URLs render, so a template can say the date was cancelled.
-- The control panel's preview always lists cancelled dates, so editors can see and restore them.
+- **Canceled dates are left out by default, everywhere**: `craft.recurrence.occurrences()`, `schedule.upcoming()`, `schedule.between()`, `next()`, `previous()` and `occursBetween()`. To show them labeled as canceled, opt in with `.includeCancelled()` or `upcoming(n, true)`. `occursBetween()` has no opt-in, since an entry whose only date in the range is canceled doesn't occur in it.
+- Canceled dates are still stored and still have pages: their dated URLs render, so a template can say the date was canceled.
+- The control panel's preview always lists canceled dates, so editors can see and restore them.
 
 ### Drafts and previews
 

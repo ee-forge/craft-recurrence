@@ -2,7 +2,7 @@
   "name": "ee-forge/craft-recurrence",
   "description": "Recurring dates for native Craft entries, with indexed occurrences, dated URLs, per-date overrides and ICS feeds.",
   "type": "craft-plugin",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "proprietary",
   "authors": [
     {
